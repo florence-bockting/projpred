@@ -38,9 +38,6 @@ cv_varsel(object, ...)
   K = if (!inherits(object, "datafit")) 5 else 10,
   cvfits = object$cvfits,
   search_control = NULL,
-  lambda_min_ratio = 1e-05,
-  nlambda = 150,
-  thresh = 1e-06,
   validate_search = TRUE,
   loo_perturb_alpha = 10,
   fulldata_path = FALSE,
@@ -63,7 +60,8 @@ to \code{\link[=cv_varsel.refmodel]{cv_varsel.refmodel()}}. For \code{\link[=cv_
 the divergence minimizer (see argument \code{div_minimizer} of \code{\link[=init_refmodel]{init_refmodel()}}
 as well as section "Draw-wise divergence minimizers" of \link{projpred-package})
 when refitting the submodels for the performance evaluation (if \code{refit_prj}
-is \code{TRUE}).}
+is \code{TRUE}). A name close to an argument of \code{\link[=cv_varsel]{cv_varsel()}} (a misspelled
+argument) gives a warning.}
 
 \item{cv_method}{The CV method, either \code{"LOO"} or \code{"kfold"}. In the \code{"LOO"}
 case, a Pareto-smoothed importance sampling leave-one-out CV (PSIS-LOO CV)
@@ -115,11 +113,12 @@ fold-wise predictor rankings, and 10 otherwise.}
 \code{"forward"} for forward search and \code{"L1"} for L1 search. See also section
 "Details" below.}
 
-\item{ndraws}{Number of posterior draws used in the search part. Ignored if
-\code{nclusters} is not \code{NULL} or in case of L1 search (because L1 search always
-uses a single cluster). If both (\code{nclusters} and \code{ndraws}) are \code{NULL}, the
-number of posterior draws from the reference model is used for \code{ndraws}.
-See also section "Details" below.}
+\item{ndraws}{Number of posterior draws used in the search part. Ignored
+with a warning if \code{nclusters} is not \code{NULL} (the default is 20) or in case
+of L1 search (because L1 search always uses a single cluster). To use
+\code{ndraws}, set \code{nclusters = NULL}. If both (\code{nclusters} and \code{ndraws}) are
+\code{NULL}, the number of posterior draws from the reference model is used for
+\code{ndraws}. See also section "Details" below.}
 
 \item{nclusters}{Number of clusters of posterior draws used in the search
 part. Ignored in case of L1 search (because L1 search always uses a single
@@ -186,21 +185,6 @@ about this.
 \item \code{thresh}: Convergence threshold when computing the L1 path (default:
 \code{1e-6}). Usually, there is no need to change this.
 }}
-
-\item{lambda_min_ratio}{Deprecated (please use \code{search_control} instead).
-Only relevant for L1 search. Ratio between the smallest and largest lambda
-in the L1-penalized search. This parameter essentially determines how long
-the search is carried out, i.e., how large submodels are explored. No need
-to change this unless the program gives a warning about this.}
-
-\item{nlambda}{Deprecated (please use \code{search_control} instead). Only
-relevant for L1 search. Number of values in the lambda grid for
-L1-penalized search. No need to change this unless the program gives a
-warning about this.}
-
-\item{thresh}{Deprecated (please use \code{search_control} instead). Only relevant
-for L1 search. Convergence threshold when computing the L1 path. Usually,
-there is no need to change this.}
 
 \item{fulldata_path}{A single logical value. Only for \code{cv_method = "LOO"}
 and \code{validate_search = TRUE}. If \code{TRUE}, each LOO fold also evaluates the
@@ -282,7 +266,9 @@ below as well as section "Parallelization" in \link{projpred-package}.}
 \value{
 An object of class \code{vsel}. The elements of this object are not meant
 to be accessed directly but instead via helper functions (see the main
-vignette and \link{projpred-package}).
+vignette and \link{projpred-package}). Exceptions are elements \code{loo_ref} and
+\code{psis_eval_diagnostics} of a \code{\link[=cv_varsel]{cv_varsel()}} result (see section "Details"
+of \code{\link[=cv_varsel]{cv_varsel()}}).
 }
 \description{
 Run the \emph{search} part and the \emph{evaluation} part for a projection predictive
@@ -417,22 +403,41 @@ PSIS uses the Pareto-\eqn{\hat{k}} diagnostic to assess the reliability of
 PSIS-LOO CV. Global option \code{projpred.warn_psis} (default \code{TRUE}) controls
 whether the Pareto-\eqn{\hat{k}} diagnostics may result in warnings. See
 \link[loo:loo-glossary]{loo::loo-glossary} for how to interpret the Pareto-\eqn{\hat{k}} values
-and the warning thresholds. \pkg{projpred} does not support the usually
-recommended moment-matching (see \code{\link[loo:loo_moment_match]{loo::loo_moment_match()}} and
+and the warning thresholds. For PSIS-LOO CV, the \code{vsel} object keeps the
+diagnostics, also when they give no warning:
+\itemize{
+\item Element \code{loo_ref} holds the PSIS-LOO CV results of the reference model
+(for the latent projection, on the original response scale), as
+\code{\link[loo:loo]{loo::loo()}} returns them (class \code{psis_loo}). The functions of \pkg{loo}
+apply to it, for example \verb{loo::pareto_k_table(<vsel>$loo_ref)}.
+\item Element \code{psis_eval_diagnostics} holds the diagnostics (element
+\code{diagnostics} of a \code{psis} object) of the reference model's PSIS-LOO
+weights for the projected draws (or clusters) of the performance
+evaluation. It exists for \code{validate_search = FALSE} and for subsampled
+PSIS-LOO CV, where these weights enter the estimates. The importance
+ratios do not depend on the submodel, so all submodel sizes share these
+diagnostics. Attribute \code{is_method} gives the importance sampling method;
+for \code{"sis"} (see below), the Pareto-\eqn{\hat{k}} values are \code{NA}.
+}
+
+\code{\link[=print.vselsummary]{print.vselsummary()}} gives a line for each of these two sets of
+Pareto-\eqn{\hat{k}} values that has values above the threshold.
+\pkg{projpred} does not support the usually recommended moment-matching (see \code{\link[loo:loo_moment_match]{loo::loo_moment_match()}} and
 \code{\link[brms:loo_moment_match]{brms::loo_moment_match()}}), mixture importance sampling
 (\code{vignette("loo2-mixis", package="loo")}), or \code{reloo}-ing
 (\code{\link[brms:reloo]{brms::reloo()}}). If the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}}
 values are good, but there are high Pareto-\eqn{\hat{k}} values for the
 projected models, you can try increasing the number of draws used for the
-PSIS-LOO CV (\code{ndraws} in case of \code{refit_prj = FALSE}; \code{ndraws_pred} in case
-of \code{refit_prj = TRUE}). If increasing the number of draws does not help and
-if the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
+PSIS-LOO CV (\code{nclusters}, or \code{ndraws} with \code{nclusters = NULL}, in case of
+\code{refit_prj = FALSE}; \code{ndraws_pred} in case of \code{refit_prj = TRUE}). If
+increasing the number of draws does not help and if the reference model
+PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
 and the reference model PSIS-LOO CV results change substantially when using
 moment-matching, mixture importance sampling, or \code{reloo}-ing, we recommend
 to use \eqn{K}-fold CV within \code{projpred}.
 
-For PSIS-LOO CV, \pkg{projpred} calls \code{\link[loo:psis]{loo::psis()}} (or, exceptionally,
-\code{\link[loo:sis]{loo::sis()}}, see below) with \code{r_eff = NA}. This is only a problem if there
+For PSIS-LOO CV, \pkg{projpred} calls \code{\link[loo:loo]{loo::loo()}} and \code{\link[loo:psis]{loo::psis()}} (or,
+exceptionally, \code{\link[loo:sis]{loo::sis()}}, see below) with \code{r_eff = NA}. This is only a problem if there
 was extreme autocorrelation between the MCMC iterations when the reference
 model was built. In those cases however, the reference model should not
 have been used anyway, so we don't expect \pkg{projpred}'s \code{r_eff = NA} to
